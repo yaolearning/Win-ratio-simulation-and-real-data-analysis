@@ -142,9 +142,10 @@ if (!requireNamespace("Rcpp", quietly = TRUE)) {
 }
 if (requireNamespace("Rcpp", quietly = TRUE)) {
   RCPP_CORE_AVAILABLE <- tryCatch({
-    Rcpp::cppFunction(code = '
+    Rcpp::sourceCpp(env = environment(), code = '
 #include <Rcpp.h>
 #include <cmath>
+#include <algorithm>
 using namespace Rcpp;
 
 static double ratio_safe_cpp(double num, double den) {
@@ -180,12 +181,11 @@ List cpp_counts_for_candidate_core(IntegerVector idx_A,
   int m = type_code.size();
   NumericVector wins_by_rank(m);
   NumericVector losses_by_rank(m);
-  int tie_count = 0;
+  double win_pairs = 0.0, loss_pairs = 0.0;
 
   for (int i = 0; i < n_pairs; ++i) {
     int ia = idx_A[i] - 1;
     int ib = idx_B[i] - 1;
-    bool resolved = false;
 
     for (int r = 0; r < order_vec.size(); ++r) {
       int ep = order_vec[r] - 1;
@@ -239,16 +239,12 @@ List cpp_counts_for_candidate_core(IntegerVector idx_A,
 
       if (cmp == 1) {
         wins_by_rank[r] += 1.0;
-        resolved = true;
         break;
       } else if (cmp == -1) {
         losses_by_rank[r] += 1.0;
-        resolved = true;
         break;
       }
     }
-
-    if (!resolved) tie_count += 1;
   }
 
   double weighted_win = 0.0;
@@ -256,19 +252,27 @@ List cpp_counts_for_candidate_core(IntegerVector idx_A,
   for (int r = 0; r < m; ++r) {
     double w = weights[r];
     if (NumericVector::is_na(w) || !R_finite(w)) w = 0.0;
+    if (w > 0.0) {
+      win_pairs += wins_by_rank[r];
+      loss_pairs += losses_by_rank[r];
+    }
     weighted_win += w * wins_by_rank[r];
     weighted_loss += w * losses_by_rank[r];
   }
 
   double WR_statistic = ratio_safe_cpp(weighted_win, weighted_loss);
-  double WO_statistic = ratio_safe_cpp(weighted_win + 0.5 * tie_count,
-                                       weighted_loss + 0.5 * tie_count);
+  const int tie_count = n_pairs - static_cast<int>(win_pairs + loss_pairs);
+  const double num = win_pairs + 0.5 * tie_count;
+  const double den = loss_pairs + 0.5 * tie_count;
+  double WO_statistic = ratio_safe_cpp(num, den);
 
   return List::create(
     _["WR_statistic"] = WR_statistic,
     _["WO_statistic"] = WO_statistic,
     _["WR_abslog"] = abslog_safe_cpp(WR_statistic),
-    _["WO_abslog"] = abslog_safe_cpp(WO_statistic),
+    _["WO_abslog"] = std::log(ratio_safe_cpp(std::max(num, den), std::min(num, den))),
+    _["win_pairs"] = win_pairs,
+    _["loss_pairs"] = loss_pairs,
     _["weighted_win"] = weighted_win,
     _["weighted_loss"] = weighted_loss,
     _["tie_count"] = tie_count,
@@ -733,7 +737,6 @@ counts_for_candidate <- function(data, arm_vec, order_vec, weights, thresholds_b
     }
   }
   
-  tie_count <- sum(unresolved)
   weights <- as.numeric(weights)
   if (length(weights) < M_ENDPOINTS) weights <- c(weights, rep(0, M_ENDPOINTS - length(weights)))
   weights <- weights[seq_len(M_ENDPOINTS)]
@@ -742,14 +745,20 @@ counts_for_candidate <- function(data, arm_vec, order_vec, weights, thresholds_b
   weighted_loss <- sum(weights * losses_by_rank)
   
   WR_statistic <- ratio_safe(weighted_win, weighted_loss)
-  WO_statistic <- ratio_safe(weighted_win + 0.5 * tie_count,
-                             weighted_loss + 0.5 * tie_count)
+  win_pairs <- sum(wins_by_rank[weights > 0])
+  loss_pairs <- sum(losses_by_rank[weights > 0])
+  tie_count <- n_pairs - win_pairs - loss_pairs
+  num <- win_pairs + 0.5 * tie_count
+  den <- loss_pairs + 0.5 * tie_count
+  WO_statistic <- ratio_safe(num, den)
   
   list(
     WR_statistic = WR_statistic,
     WO_statistic = WO_statistic,
     WR_abslog = abslog_safe(WR_statistic),
-    WO_abslog = abslog_safe(WO_statistic),
+    WO_abslog = log(ratio_safe(max(num, den), min(num, den))),
+    win_pairs = win_pairs,
+    loss_pairs = loss_pairs,
     weighted_win = weighted_win,
     weighted_loss = weighted_loss,
     tie_count = tie_count,
@@ -1105,6 +1114,8 @@ evaluate_all_candidates <- function(data, arm_vec, candidate_grid) {
       list(
         WR_statistic = cc$WR_statistic,
         WO_statistic = cc$WO_statistic,
+        win_pairs = cc$win_pairs,
+        loss_pairs = cc$loss_pairs,
         WR_abslog = cc$WR_abslog,
         WO_abslog = cc$WO_abslog,
         weighted_win = cc$weighted_win,
@@ -1182,8 +1193,8 @@ run_all_methods_single_permutation_process <- function() {
   measures_to_run <- c(if (RUN_WR) "WR", if (RUN_WO) "WO")
   if (length(measures_to_run) == 0) stop("At least one of RUN_WR or RUN_WO must be TRUE.")
   
-  final_path <- file.path(OUTPUT_DIR, "checkpoints", "ALL_METHODS_SINGLE_PERMUTATION_final.rds")
-  checkpoint_path <- file.path(OUTPUT_DIR, "checkpoints", "ALL_METHODS_SINGLE_PERMUTATION_checkpoint.rds")
+  final_path <- file.path(OUTPUT_DIR, "checkpoints", "ALL_METHODS_SINGLE_PERMUTATION_WO_0.1.1_final.rds")
+  checkpoint_path <- file.path(OUTPUT_DIR, "checkpoints", "ALL_METHODS_SINGLE_PERMUTATION_WO_0.1.1_checkpoint.rds")
   
   if (isTRUE(RUN_PERMUTATION) && file.exists(final_path) && !FORCE_RERUN) {
     return(readRDS(final_path))
@@ -1635,7 +1646,7 @@ readme <- c(
   "",
   "Pairwise hierarchy rule:",
   "Pairs unresolved or tied at one endpoint are passed to the next endpoint in the selected ordering.",
-  "Pairs unresolved after all endpoints are counted as ties.",
+  "Pairs unresolved after all endpoints or first resolved at a zero-weight rank are counted as ties.",
   "",
   "Weight rule:",
   "Default weight constraint is ordered: the first endpoint in the selected order receives the largest weight, the second receives the second largest weight, and the last receives the smallest weight.",
@@ -1657,7 +1668,7 @@ readme <- c(
   "sum_r p_r W_A,r / sum_r p_r W_B,r",
   "",
   "WO statistic:",
-  "(sum_r p_r W_A,r + 0.5*T) / (sum_r p_r W_B,r + 0.5*T)",
+  "(W + 0.5*T) / (L + 0.5*T)",
   "",
   paste0("B_PERM = ", if (isTRUE(RUN_PERMUTATION)) B_PERM else 0L),
   paste0("SEED = ", SEED),

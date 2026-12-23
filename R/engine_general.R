@@ -131,6 +131,19 @@
   stop("Unsupported endpoint type: ", endpoint_spec$type)
 }
 
+.wr_traditional_counts <- function(wins, losses, weights, n_pairs) {
+  active <- weights > 0
+  w <- sum(wins[active])
+  l <- sum(losses[active])
+  t <- n_pairs - w - l
+  numerator <- w + t / 2
+  denominator <- l + t / 2
+  list(win_pairs = w, loss_pairs = l, tie_count = t,
+       wo = .wr_ratio_safe(numerator, denominator),
+       abslog = log(.wr_ratio_safe(max(numerator, denominator),
+                                   min(numerator, denominator))))
+}
+
 .wr_counts_for_candidate_R <- function(data,
                                        arm,
                                        endpoint_specs,
@@ -204,8 +217,9 @@
     }
   }
 
-  tie_count <- sum(unresolved)
   weights <- as.numeric(weights)
+  pairs_wo <- .wr_traditional_counts(wins_by_rank, losses_by_rank, weights, n_pairs)
+  tie_count <- pairs_wo$tie_count
 
   weighted_win <- sum(weights * wins_by_rank)
   weighted_loss <- sum(weights * losses_by_rank)
@@ -215,16 +229,13 @@
     weighted_loss
   )
 
-  wo <- .wr_ratio_safe(
-    weighted_win + 0.5 * tie_count,
-    weighted_loss + 0.5 * tie_count
-  )
-
   list(
     WR_statistic = wr,
-    WO_statistic = wo,
+    WO_statistic = pairs_wo$wo,
     WR_abslog = .wr_abslog_safe(wr),
-    WO_abslog = .wr_abslog_safe(wo),
+    WO_abslog = pairs_wo$abslog,
+    win_pairs = pairs_wo$win_pairs,
+    loss_pairs = pairs_wo$loss_pairs,
     weighted_win = weighted_win,
     weighted_loss = weighted_loss,
     tie_count = tie_count,
@@ -355,6 +366,8 @@ evaluate_general_candidates <- function(data,
     row$WO_abslog <- as.numeric(counts$WO_abslog)
     row$weighted_win <- as.numeric(counts$weighted_win)
     row$weighted_loss <- as.numeric(counts$weighted_loss)
+    row$win_pairs <- as.numeric(counts$win_pairs)
+    row$loss_pairs <- as.numeric(counts$loss_pairs)
     row$tie_count <- as.numeric(counts$tie_count)
     row$tie_proportion <- as.numeric(counts$tie_proportion)
     row$n_pairs <- as.numeric(counts$n_pairs)

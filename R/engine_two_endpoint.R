@@ -216,9 +216,10 @@
   p <- as.numeric(candidate$p1[1])
   win_score <- p * first_win + (1 - p) * second_win
   loss_score <- p * first_loss + (1 - p) * second_loss
-  win_pairs <- first_win + second_win
-  loss_pairs <- first_loss + second_loss
-  tie_count <- total_pairs - win_pairs - loss_pairs
+  pairs_wo <- .wr_traditional_counts(
+    c(first_win, second_win), c(first_loss, second_loss), c(p, 1 - p), total_pairs
+  )
+  tie_count <- pairs_wo$tie_count
 
   wr <- .wr_safe_wr_eps(
     win_score = win_score,
@@ -227,16 +228,13 @@
     eps = eps
   )
 
-  wo <- .wr_ratio_safe(
-    win_score + 0.5 * tie_count,
-    loss_score + 0.5 * tie_count
-  )
-
   out <- candidate
   out$WR_statistic <- wr
-  out$WO_statistic <- wo
+  out$WO_statistic <- pairs_wo$wo
   out$WR_abslog <- .wr_abslog_safe(wr)
-  out$WO_abslog <- .wr_abslog_safe(wo)
+  out$WO_abslog <- pairs_wo$abslog
+  out$win_pairs <- pairs_wo$win_pairs
+  out$loss_pairs <- pairs_wo$loss_pairs
   out$weighted_win <- win_score
   out$weighted_loss <- loss_score
   out$tie_count <- tie_count
