@@ -1,5 +1,6 @@
 #include <Rcpp.h>
 #include <cmath>
+#include <algorithm>
 using namespace Rcpp;
 
 static double wr_ratio_safe_cpp(double num, double den) {
@@ -71,12 +72,11 @@ List cpp_counts_for_candidate_core(IntegerVector idx_treatment,
 
   NumericVector wins_by_rank(m);
   NumericVector losses_by_rank(m);
-  int tie_count = 0;
+  double win_pairs = 0.0, loss_pairs = 0.0;
 
   for (int i = 0; i < n_pairs; ++i) {
     int ia = idx_treatment[i] - 1;
     int ib = idx_control[i] - 1;
-    bool resolved = false;
 
     for (int r = 0; r < order_vec.size(); ++r) {
       int ep = order_vec[r] - 1;
@@ -160,18 +160,14 @@ List cpp_counts_for_candidate_core(IntegerVector idx_treatment,
 
       if (cmp == 1) {
         wins_by_rank[r] += 1.0;
-        resolved = true;
         break;
       }
 
       if (cmp == -1) {
         losses_by_rank[r] += 1.0;
-        resolved = true;
         break;
       }
     }
-
-    if (!resolved) tie_count += 1;
   }
 
   double weighted_win = 0.0;
@@ -184,6 +180,10 @@ List cpp_counts_for_candidate_core(IntegerVector idx_treatment,
       w = 0.0;
     }
 
+    if (w > 0.0) {
+      win_pairs += wins_by_rank[r];
+      loss_pairs += losses_by_rank[r];
+    }
     weighted_win += w * wins_by_rank[r];
     weighted_loss += w * losses_by_rank[r];
   }
@@ -193,16 +193,19 @@ List cpp_counts_for_candidate_core(IntegerVector idx_treatment,
     weighted_loss
   );
 
-  double wo = wr_ratio_safe_cpp(
-    weighted_win + 0.5 * tie_count,
-    weighted_loss + 0.5 * tie_count
-  );
+  const int tie_count = n_pairs - static_cast<int>(win_pairs + loss_pairs);
+  const double num = win_pairs + 0.5 * tie_count;
+  const double den = loss_pairs + 0.5 * tie_count;
+  const double wo = wr_ratio_safe_cpp(num, den);
+  const double abslog_wo = std::log(wr_ratio_safe_cpp(std::max(num, den), std::min(num, den)));
 
   return List::create(
     _["WR_statistic"] = wr,
     _["WO_statistic"] = wo,
     _["WR_abslog"] = wr_abslog_safe_cpp(wr),
-    _["WO_abslog"] = wr_abslog_safe_cpp(wo),
+    _["WO_abslog"] = abslog_wo,
+    _["win_pairs"] = win_pairs,
+    _["loss_pairs"] = loss_pairs,
     _["weighted_win"] = weighted_win,
     _["weighted_loss"] = weighted_loss,
     _["tie_count"] = tie_count,

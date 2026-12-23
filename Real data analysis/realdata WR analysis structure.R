@@ -4199,12 +4199,12 @@ final.make.candidate.row <- function(order,
   win.score <- p * first.win + (1 - p) * second.win
   loss.score <- p * first.loss + (1 - p) * second.loss
   
-  win.pairs <- first.win + second.win
-  loss.pairs <- first.loss + second.loss
+  win.pairs <- (p > 0) * first.win + (p < 1) * second.win
+  loss.pairs <- (p > 0) * first.loss + (p < 1) * second.loss
   tie.count <- total.pairs - win.pairs - loss.pairs
   
   wr <- safe_wr(win.score, loss.score, total.pairs)
-  wo <- final.wo(win.score, loss.score, tie.count)
+  wo <- final.wo(win.pairs, loss.pairs, tie.count)
   
   data.frame(
     candidate_type = candidate.type,
@@ -4310,8 +4310,9 @@ build.final.WR.WO.candidates <- function(ds,
   out <- do.call(rbind, rows)
   out$log_WR <- final.log.ratio(out$WR)
   out$abs_log_WR <- final.abslog.ratio(out$WR)
-  out$log_WO <- final.log.ratio(out$WO)
-  out$abs_log_WO <- final.abslog.ratio(out$WO)
+  out$log_WO <- log(out$WO)
+  out$abs_log_WO <- log(final.wo(pmax(out$win_pairs, out$loss_pairs),
+                                 pmin(out$win_pairs, out$loss_pairs), out$tie_count))
   out$candidate_key <- paste(
     out$candidate_type,
     out$order,
@@ -4552,7 +4553,7 @@ final.logrank.outcome1 <- function(ds) {
 }
 
 final.permutation.batch.file <- function(outdir, cache.prefix, bb, start.b, end.b) {
-  batch.dir <- file.path(outdir, paste0(cache.prefix, "_FINAL_WR_WO_permutation_batches"))
+  batch.dir <- file.path(outdir, paste0(cache.prefix, "_FINAL_WR_WO_0.1.1_permutation_batches"))
   if (!dir.exists(batch.dir)) dir.create(batch.dir, recursive = TRUE)
   list(
     dir = batch.dir,

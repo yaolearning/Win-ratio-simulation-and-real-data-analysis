@@ -25,7 +25,7 @@ packageVersion("MaxWin")
 For the current release:
 
 ```text
-0.1.0
+0.1.1
 ```
 
 Because MaxWin contains C++ code through Rcpp, Windows users installing from source may need a version of Rtools compatible with their R installation.
@@ -150,6 +150,8 @@ as.data.frame(fit)
 ```
 
 ## Adaptive WR/WO methods
+
+`WO = (W + T/2) / (L + T/2)`, where W, L, and T are the numbers of wins, losses, and ties under the selected rule.
 
 MaxWin can evaluate methods based on:
 
@@ -335,7 +337,7 @@ After installation:
 
 ## Development status
 
-MaxWin version 0.1.0 has been locally validated with:
+MaxWin version 0.1.1 has been locally validated with:
 
 ```text
 R CMD check: 0 errors, 0 warnings, 0 notes

@@ -160,7 +160,6 @@ abslog_safe <- function(x) {
 calculate_candidate_statistics <- function(engine_result) {
   wins <- engine_result$wins
   losses <- engine_result$losses
-  ties <- engine_result$ties
   n_pairs <- engine_result$n_pairs
 
   rows <- vector("list", nrow(ORDERS) * nrow(WEIGHTS))
@@ -171,7 +170,12 @@ calculate_candidate_statistics <- function(engine_result) {
       weighted_win <- sum(ww * wins[o,])
       weighted_loss <- sum(ww * losses[o,])
       WR <- ratio_safe(weighted_win, weighted_loss)
-      WO <- ratio_safe(weighted_win + 0.5 * ties[o], weighted_loss + 0.5 * ties[o])
+      win_pairs <- sum(wins[o, ww > 0])
+      loss_pairs <- sum(losses[o, ww > 0])
+      tie_count <- n_pairs - win_pairs - loss_pairs
+      num <- win_pairs + 0.5 * tie_count
+      den <- loss_pairs + 0.5 * tie_count
+      WO <- ratio_safe(num, den)
 
       rows[[rr]] <- data.table(
         order_id = o,
@@ -182,11 +186,11 @@ calculate_candidate_statistics <- function(engine_result) {
         WR = WR,
         WO = WO,
         WR_abslog = abslog_safe(WR),
-        WO_abslog = abslog_safe(WO),
+        WO_abslog = log(ratio_safe(max(num, den), min(num, den))),
         weighted_win = weighted_win,
         weighted_loss = weighted_loss,
-        ties = ties[o],
-        tie_proportion = ties[o] / n_pairs,
+        ties = tie_count,
+        tie_proportion = tie_count / n_pairs,
         win_rank1 = wins[o,1], win_rank2 = wins[o,2], win_rank3 = wins[o,3],
         loss_rank1 = losses[o,1], loss_rank2 = losses[o,2], loss_rank3 = losses[o,3],
         n_pairs = n_pairs
@@ -273,7 +277,7 @@ print(OBS_SELECTIONS)
 # --------------------------- Permutations ---------------------------------
 set.seed(MASTER_SEED)
 PERM_ARM_MATRIX <- replicate(B_PERM, sample(ARM, replace = FALSE), simplify = "matrix")
-checkpoint_file <- file.path(CHECKPOINT_DIR, paste0("standard_max_WR_WO_B", B_PERM, "_checkpoint.rds"))
+checkpoint_file <- file.path(CHECKPOINT_DIR, paste0("standard_max_WR_WO_0.1.1_B", B_PERM, "_checkpoint.rds"))
 
 keys <- paste(OBS_SELECTIONS$measure, OBS_SELECTIONS$method, OBS_SELECTIONS$side, sep = "__")
 EXCEED <- setNames(rep(0L, length(keys)), keys)

@@ -60,6 +60,14 @@
   log_value <- .wr_log_ratio(out$selected_value)
   out$selected_log_value <- as.numeric(log_value[1])
   out$selected_abs_log_value <- abs(out$selected_log_value)
+  if (measure == "WO" && nrow(row)) {
+    out$selected_abs_log_value <- row$WO_abslog[1]
+    out$selected_log_value <- if (out$selected_value < 1) {
+      -out$selected_abs_log_value
+    } else {
+      out$selected_abs_log_value
+    }
+  }
   out$statistic <- if (side == "one") out$selected_value else out$selected_abs_log_value
   out$selected_direction <- if (is.na(out$selected_log_value)) {
     NA_character_

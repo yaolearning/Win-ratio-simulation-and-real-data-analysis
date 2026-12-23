@@ -135,7 +135,11 @@ safe_abslog <- function(x) {
 }
 
 # Two-sided comparison uses |log(WR)| or |log(WO)|.
-comparison_score <- function(v, side) {
+comparison_score <- function(v, side, pairs = NULL, np = NULL) {
+  if (side == "two" && !is.null(pairs)) {
+    d <- abs(pairs$win_pairs - pairs$loss_pairs)
+    return(log((np + d) / (np - d)))
+  }
   if (side == "one") v else vapply(v, safe_abslog, numeric(1))
 }
 
@@ -149,6 +153,7 @@ run_mode <- function(mode) {
   ckpt_file <- file.path(odir, "CHECKPOINT.rds")
   complete_file <- file.path(odir, "COMPLETE.rds")
   n <- nrow(dig)
+  n_pairs <- sum(arm == 1L) * sum(arm == 0L)
 
   tm <- matrix(NA_real_, n, m)
   em <- matrix(0L, n, m)
@@ -356,7 +361,10 @@ run_mode <- function(mode) {
       out[[paste0("tie_after_rank", j, "_prop")]] <- U[, j] / np
     }
 
-    final_ties <- U[, m]
+    active <- weights[out$wid, , drop = FALSE] > 0
+    out$win_pairs <- rowSums(W * active)
+    out$loss_pairs <- rowSums(L * active)
+    final_ties <- np - out$win_pairs - out$loss_pairs
 
     out$WR <- mapply(
       safe_ratio,
@@ -368,8 +376,8 @@ run_mode <- function(mode) {
     # final unresolved pairs contribute 0.5 to both treatment and control.
     out$WO <- mapply(
       safe_ratio,
-      out$weighted_wins + 0.5 * final_ties,
-      out$weighted_losses + 0.5 * final_ties
+      out$win_pairs + 0.5 * final_ties,
+      out$loss_pairs + 0.5 * final_ties
     )
 
     out
@@ -419,7 +427,7 @@ run_mode <- function(mode) {
 
     scores <- comparison_score(
       pool[[a$measure]],
-      a$side
+      a$side, if (a$measure == "WO") pool, n_pairs
     )
 
     if (anyNA(scores)) {
@@ -461,6 +469,7 @@ run_mode <- function(mode) {
 
   # Store config so checkpoint/resume cannot silently mix analyses.
   config <- list(
+    wo_version = "0.1.1",
     mode = mode,
     endpoint_names = endpoint_names,
     type_code = type_code,
@@ -567,7 +576,7 @@ run_mode <- function(mode) {
 
         scores <- comparison_score(
           pool[[a$measure]],
-          a$side
+          a$side, if (a$measure == "WO") pool, n_pairs
         )
 
         k <- which.max(scores)

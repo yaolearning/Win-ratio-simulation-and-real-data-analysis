@@ -288,7 +288,7 @@ run_win_simulation <- function(scenarios = NULL,
 
       checkpoint_file <- file.path(
         scenario_dir,
-        "simulation_checkpoint.rds"
+        "simulation_checkpoint_WO_0.1.1.rds"
       )
 
       if (isTRUE(resume) && file.exists(checkpoint_file)) {
